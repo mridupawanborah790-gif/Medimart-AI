@@ -3,7 +3,9 @@ import { GoogleGenAI } from "@google/genai";
 import { SYSTEM_PROMPT } from '../constants';
 import { FilterCriteria, Doctor, GroundingChunk } from "../types";
 
-const textModel = "gemini-3-flash-preview";
+const MEDGEMMA_MODEL = "google/medgemma-27b-it";
+const FALLBACK_TEXT_MODEL = "gemini-3-flash-preview";
+const textModel = (import.meta as any).env?.VITE_MEDIMART_AI_MODEL || MEDGEMMA_MODEL;
 const imageModel = "gemini-3-pro-image-preview";
 const searchModel = "gemini-2.5-flash"; // Maps grounding requires 2.5 series models
 
@@ -47,11 +49,23 @@ export const runQuery = async (prompt: string, file: File | null) => {
   }
   contents.push({ text: prompt });
 
-  return await ai.models.generateContentStream({
-    model: textModel,
-    contents: { parts: contents },
-    config: { systemInstruction: SYSTEM_PROMPT }
-  });
+  try {
+    return await ai.models.generateContentStream({
+      model: textModel,
+      contents: { parts: contents },
+      config: { systemInstruction: SYSTEM_PROMPT }
+    });
+  } catch (error: any) {
+    if (textModel !== FALLBACK_TEXT_MODEL && error.message?.includes('Requested entity was not found')) {
+      console.warn(`${textModel} is unavailable for this API key; falling back to ${FALLBACK_TEXT_MODEL}.`);
+      return await ai.models.generateContentStream({
+        model: FALLBACK_TEXT_MODEL,
+        contents: { parts: contents },
+        config: { systemInstruction: SYSTEM_PROMPT }
+      });
+    }
+    throw error;
+  }
 };
 
 export const findDoctors = async (latitude: number | null, longitude: number | null, filters: FilterCriteria): Promise<{ doctors: Doctor[] | null, groundingChunks: GroundingChunk[] | undefined }> => {
